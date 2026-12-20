@@ -1,11 +1,24 @@
-# Bitwarden MCP Server
+# Bitwarden MCP Server — Write-only Fork
 
 A Model Context Protocol (MCP) server that provides AI assistants with secure access to Bitwarden password manager functionality through two complementary interfaces:
 
 - **Vault Management and CLI tools** via Bitwarden CLI
 - **Organization Administration** via Bitwarden Public API
 
-[![npm version](https://img.shields.io/npm/v/@bitwarden/mcp-server.svg)](https://www.npmjs.com/package/@bitwarden/mcp-server)
+Fork of [bitwarden/mcp-server](https://github.com/bitwarden/mcp-server) with an optional server-enforced write-only mode for AI agents.
+
+> [!TIP]
+> **Use write-only mode** to let an AI agent create new vault items and generate passwords while preventing all existing vault reads and edits through MCP. [Install this fork and configure write-only mode](#write-only-quick-start).
+
+| Access through MCP | Full mode (default) | Write-only (`--write-only`) |
+| ------------------ | ------------------- | --------------------------- |
+| Create new items   | Yes                 | Yes                         |
+| Generate passwords | Yes                 | Yes                         |
+| Read/search vault  | Yes                 | No                          |
+| Edit/delete items  | Yes                 | No                          |
+| Organization tools | Yes                 | No                          |
+
+[![Upstream npm version](https://img.shields.io/npm/v/@bitwarden/mcp-server.svg)](https://www.npmjs.com/package/@bitwarden/mcp-server)
 
 > [!WARNING]
 > This MCP server is designed exclusively for local use and must never be hosted publicly or exposed over a network.
@@ -35,11 +48,92 @@ A Model Context Protocol (MCP) server that provides AI assistants with secure ac
 >
 > Use this tool responsibly and at your own risk.
 
+## Write-only Quick Start
+
+This fork supports an opt-in write-only mode. The server exposes only
+`create_item` and `generate`; calls to all other tools are rejected by the
+server, including direct requests to tools omitted from the tool list. New
+items can be created with the original input schema. Creation returns a
+confirmation without vault data, while generation returns the new password
+or passphrase.
+
+### 1. Install and build this fork
+
+Install Node.js 22+ and the [Bitwarden CLI](https://bitwarden.com/help/cli/) first.
+
+```bash
+git clone https://github.com/max78811/mcp-server.git
+cd mcp-server
+npm ci
+npm run build
+```
+
+### 2. Unlock Bitwarden locally
+
+```bash
+bw login
+bw unlock --raw
+```
+
+Use the resulting session token as `BW_SESSION` in the local MCP client configuration. Keep it secret.
+
+### 3. Configure the MCP client
+
+Enable the mode with either `--write-only` or the `BW_MCP_WRITE_ONLY=true`
+environment variable. For Claude Desktop or another JSON-based MCP client:
+
+```json
+{
+  "mcpServers": {
+    "bitwarden": {
+      "command": "node",
+      "args": ["/absolute/path/to/mcp-server/dist/index.js", "--write-only"],
+      "env": {
+        "BW_SESSION": "your-session-token-here"
+      }
+    }
+  }
+}
+```
+
+For Codex, add the following to your local `config.toml`:
+
+```toml
+[mcp_servers.bitwarden]
+command = "node"
+args = ["/absolute/path/to/mcp-server/dist/index.js"]
+
+[mcp_servers.bitwarden.env]
+BW_MCP_WRITE_ONLY = "true"
+BW_SESSION = "your-session-token-here"
+```
+
+Without either opt-in, the server retains the original full-access behavior.
+The environment value accepts only `true` or `false`. Restart the server to
+change the mode.
+
+### Security boundary
+
+Unlock the vault locally with `bw unlock --raw` and supply `BW_SESSION` before
+starting the server in write-only mode. Session-management tools, organization
+API tools, item retrieval, edits, deletion and other operations are unavailable
+in this mode.
+
+This is a server-side MCP access policy. The underlying Bitwarden CLI session
+still has the permissions of its account. An agent that can run `bw` directly,
+read session credentials, modify the server or restart it with different
+configuration can bypass this policy. For isolation at the Bitwarden account
+level, use a dedicated account/session with access limited to the intended
+collection. Keep session credentials out of version control and agent-accessible
+files. Newly generated or submitted passwords can appear in the MCP conversation.
+
 ## What is MCP?
 
 The [Model Context Protocol](https://modelcontextprotocol.io/) is an open standard that enables AI assistants to securely interact with local tools and services. This server exposes Bitwarden's vault management and organization administration capabilities to MCP-compatible AI clients like Claude Desktop.
 
 ## Features
+
+The full tool set below is available in the default full-access mode. Write-only mode exposes `create_item` and `generate` exclusively.
 
 ### Vault Management and CLI tools (CLI)
 
@@ -86,7 +180,9 @@ The [Model Context Protocol](https://modelcontextprotocol.io/) is an open standa
 > [!WARNING]
 > The configuration files below will contain sensitive credentials that grant access to your Bitwarden vault. Keep these files secure, never commit them to version control, and never share them with others. Ensure your MCP client (e.g., Claude Desktop) is configured to run the server locally only.
 
-#### Option 1: Claude Desktop (Recommended)
+#### Option 1: Claude Desktop (Upstream npm Package)
+
+The official upstream npm package provides the original full-access functionality. To use the write-only feature, build this fork using the [write-only quick start](#write-only-quick-start).
 
 Add to your Claude Desktop configuration file:
 
@@ -139,12 +235,14 @@ To enable organization administration features, add API credentials:
 3. Scroll to "API Key" section
 4. Click "View API Key" and authenticate
 
-#### Option 2: Locally Built and Referenced
+#### Option 2: Locally Built Fork (Recommended)
 
-Requires that this repository be checked out locally. Once that's done:
+Clone and build this fork locally:
 
 ```bash
-npm install
+git clone https://github.com/max78811/mcp-server.git
+cd mcp-server
+npm ci
 npm run build
 ```
 
@@ -168,54 +266,11 @@ Then reference the built `dist/index.js` file from Claude desktop:
 
 Any MCP-compatible client can connect to this server via stdio transport. Refer to your client's documentation for configuration details.
 
-### Write-only mode (optional)
-
-This fork supports an opt-in write-only mode. The server exposes only
-`create_item` and `generate`; calls to all other tools are rejected by the
-server, including direct requests to tools omitted from the tool list. New
-items can be created with the original input schema. Creation returns a
-confirmation without vault data, while generation returns the new password
-or passphrase.
-
-Build the local fork and enable the mode with either `--write-only` or the
-`BW_MCP_WRITE_ONLY=true` environment variable in your MCP configuration:
-
-```json
-{
-  "mcpServers": {
-    "bitwarden": {
-      "command": "node",
-      "args": ["/absolute/path/to/mcp-server/dist/index.js", "--write-only"],
-      "env": {
-        "BW_SESSION": "your-session-token-here"
-      }
-    }
-  }
-}
-```
-
-The equivalent environment-only configuration sets `BW_MCP_WRITE_ONLY` to
-`"true"` and omits the `--write-only` argument. Without either opt-in, the
-server retains the original full-access behavior. The environment value
-accepts only `true` or `false`. Restart the server to change the mode.
-
-Unlock the vault locally with `bw unlock --raw` and supply `BW_SESSION` before
-starting the server in write-only mode. Session-management tools, organization
-API tools, item retrieval, edits, deletion and other operations are unavailable
-in this mode.
-
-This is a server-side MCP access policy. The underlying Bitwarden CLI session
-still has the permissions of its account. An agent that can run `bw` directly,
-read session credentials, modify the server or restart it with different
-configuration can bypass this policy. For isolation at the Bitwarden account
-level, use a dedicated account/session with access limited to the intended
-collection. Keep session credentials out of version control and agent-accessible
-files. Newly generated or submitted passwords can appear in the MCP conversation.
-
 ### Environment Variables
 
 | Variable                 | Required For    | Description                                                                                                                                                                                                          | Default                          |
 | ------------------------ | --------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------- |
+| `BW_MCP_WRITE_ONLY`      | Optional        | Set to `true` to enforce write-only MCP access; `false` retains default full access. The `--write-only` flag also enables this mode.                                                                                 | `false`                          |
 | `BW_SESSION`             | CLI operations  | Session token from `bw unlock --raw`                                                                                                                                                                                 | -                                |
 | `BW_CLIENT_ID`           | API operations  | Organization API client ID                                                                                                                                                                                           | -                                |
 | `BW_CLIENT_SECRET`       | API operations  | Organization API client secret                                                                                                                                                                                       | -                                |
@@ -250,6 +305,8 @@ Once configured, you can interact with Bitwarden through your AI assistant:
 
 ## Available Tools
 
+In write-only mode, only `create_item` and `generate` are available. All other tool calls are rejected server-side. The following lists cover full-access mode.
+
 ### Vault Management and CLI Tools
 
 - **Session**: `lock`, `unlock`, `sync`, `status`
@@ -277,7 +334,7 @@ Once configured, you can interact with Bitwarden through your AI assistant:
 ### Setup
 
 ```bash
-git clone https://github.com/bitwarden/mcp-server.git
+git clone https://github.com/max78811/mcp-server.git
 cd mcp-server
 npm install
 ```
