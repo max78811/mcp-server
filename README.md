@@ -168,6 +168,50 @@ Then reference the built `dist/index.js` file from Claude desktop:
 
 Any MCP-compatible client can connect to this server via stdio transport. Refer to your client's documentation for configuration details.
 
+### Write-only mode (optional)
+
+This fork supports an opt-in write-only mode. The server exposes only
+`create_item` and `generate`; calls to all other tools are rejected by the
+server, including direct requests to tools omitted from the tool list. New
+items can be created with the original input schema. Creation returns a
+confirmation without vault data, while generation returns the new password
+or passphrase.
+
+Build the local fork and enable the mode with either `--write-only` or the
+`BW_MCP_WRITE_ONLY=true` environment variable in your MCP configuration:
+
+```json
+{
+  "mcpServers": {
+    "bitwarden": {
+      "command": "node",
+      "args": ["/absolute/path/to/mcp-server/dist/index.js", "--write-only"],
+      "env": {
+        "BW_SESSION": "your-session-token-here"
+      }
+    }
+  }
+}
+```
+
+The equivalent environment-only configuration sets `BW_MCP_WRITE_ONLY` to
+`"true"` and omits the `--write-only` argument. Without either opt-in, the
+server retains the original full-access behavior. The environment value
+accepts only `true` or `false`. Restart the server to change the mode.
+
+Unlock the vault locally with `bw unlock --raw` and supply `BW_SESSION` before
+starting the server in write-only mode. Session-management tools, organization
+API tools, item retrieval, edits, deletion and other operations are unavailable
+in this mode.
+
+This is a server-side MCP access policy. The underlying Bitwarden CLI session
+still has the permissions of its account. An agent that can run `bw` directly,
+read session credentials, modify the server or restart it with different
+configuration can bypass this policy. For isolation at the Bitwarden account
+level, use a dedicated account/session with access limited to the intended
+collection. Keep session credentials out of version control and agent-accessible
+files. Newly generated or submitted passwords can appear in the MCP conversation.
+
 ### Environment Variables
 
 | Variable                 | Required For    | Description                                                                                                                                                                                                          | Default                          |
